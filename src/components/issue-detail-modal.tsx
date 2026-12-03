@@ -59,6 +59,7 @@ import {
   ShieldOff,
   ShieldAlert,
   Check,
+  ListChecks,
 } from "lucide-react"
 import { format } from "date-fns"
 import { cn, userAvatarColor } from "@/lib/utils"
@@ -84,6 +85,25 @@ function parseDateOnly(s: string): Date {
   const [y, m, d] = s.split("-").map(Number)
   return new Date(y, m - 1, d)
 }
+
+type ChecklistItem = { id: string; text: string; done: boolean }
+type Checklist = { title: string; items: ChecklistItem[] }
+
+function normalizeChecklist(raw: unknown): Checklist | null {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null
+  const obj = raw as Record<string, unknown>
+  if (typeof obj.title !== "string" || !Array.isArray(obj.items)) return null
+  const items = obj.items
+    .filter((i): i is Record<string, unknown> => !!i && typeof i === "object" && !Array.isArray(i))
+    .map((i) => ({
+      id: typeof i.id === "string" ? i.id : `${Date.now()}-${Math.random().toString(36).slice(2)}`,
+      text: typeof i.text === "string" ? i.text : "",
+      done: i.done === true,
+    }))
+  return { title: obj.title, items }
+}
+
+const newChecklistItemId = () => `${Date.now()}-${Math.random().toString(36).slice(2)}`
 
 const teamColors: Record<string, string> = {
   "3D":     "text-red-400",
@@ -137,10 +157,11 @@ export function IssueDetailModal({ issue, users, open, onOpenChange, onOpenDetai
   const [timelineEntry, setTimelineEntry] = useState<{ start_date: string; end_date: string } | null>(null)
   const [editingCommentId, setEditingCommentId] = useState<number | null>(null)
   const [editingCommentText, setEditingCommentText] = useState("")
+  const [newChecklistItem, setNewChecklistItem] = useState("")
+  const [checklistTitleDraft, setChecklistTitleDraft] = useState("")
   const titleRef = useRef<HTMLInputElement>(null)
   const descRef = useRef<HTMLTextAreaElement>(null)
   const imageInputRef = useRef<HTMLInputElement>(null)
-  const uploadAttachmentFilesRef = useRef<(files: File[]) => Promise<void>>(async () => {})
 
   // `loading` is true while the target `issue`'s related data is buffering.
   // `data` is what is currently rendered: during loading we keep showing the
@@ -153,6 +174,7 @@ export function IssueDetailModal({ issue, users, open, onOpenChange, onOpenDetai
     if (data) {
       setEditTitle(data.title)
       setEditDescription(data.description ?? "")
+      setChecklistTitleDraft(normalizeChecklist(data.checklist)?.title ?? "")
     }
   }, [data])
 
@@ -252,18 +274,6 @@ export function IssueDetailModal({ issue, users, open, onOpenChange, onOpenDetai
     }
   }, [open, issue, readyId])
 
-  useEffect(() => {
-    if (!open || !data) return
-    const handlePaste = (e: ClipboardEvent) => {
-      const files = Array.from(e.clipboardData?.files ?? []).filter((f) => f.type.startsWith("image/"))
-      if (files.length === 0) return
-      e.preventDefault()
-      void uploadAttachmentFilesRef.current(files)
-    }
-    window.addEventListener("paste", handlePaste)
-    return () => window.removeEventListener("paste", handlePaste)
-  }, [open, data])
-
   const show = open && (!loading || displayedIssue !== null)
 
   if (!issue) return null
@@ -321,6 +331,48 @@ export function IssueDetailModal({ issue, users, open, onOpenChange, onOpenDetai
   const guardedUpdate = (patch: Parameters<typeof updateIssue>[1]) =>
     requireAuth(() => updateIssue(data.id, patch))
 
+  const checklist = normalizeChecklist(data.checklist)
+  const saveChecklist = (next: Checklist | null) => guardedUpdate({ checklist: next as unknown as Issue["checklist"] })
+
+  const createChecklist = () => {
+    setChecklistTitleDraft("Checklist")
+    saveChecklist({ title: "Checklist", items: [] })
+  }
+
+  const addChecklistItem = () => {
+    const text = newChecklistItem.trim()
+    if (!checklist || !text) return
+    saveChecklist({ ...checklist, items: [...checklist.items, { id: newChecklistItemId(), text, done: false }] })
+    setNewChecklistItem("")
+  }
+
+  const toggleChecklistItem = (itemId: string) => {
+    if (!checklist) return
+    saveChecklist({
+      ...checklist,
+      items: checklist.items.map((item) => (item.id === itemId ? { ...item, done: !item.done } : item)),
+    })
+  }
+
+  const updateChecklistItemText = (itemId: string, text: string) => {
+    if (!checklist) return
+    saveChecklist({
+      ...checklist,
+      items: checklist.items.map((item) => (item.id === itemId ? { ...item, text } : item)),
+    })
+  }
+
+  const removeChecklistItem = (itemId: string) => {
+    if (!checklist) return
+    saveChecklist({ ...checklist, items: checklist.items.filter((item) => item.id !== itemId) })
+  }
+
+  const updateChecklistTitle = () => {
+    if (!checklist) return
+    if (checklistTitleDraft.trim() === checklist.title) return
+    saveChecklist({ ...checklist, title: checklistTitleDraft.trim() || "Checklist" })
+  }
+
   const uploadAttachmentFiles = async (files: File[]) => {
     if (files.length === 0) return
     setUploading(true)
@@ -354,7 +406,6 @@ export function IssueDetailModal({ issue, users, open, onOpenChange, onOpenDetai
     }
     setUploading(false)
   }
-  uploadAttachmentFilesRef.current = uploadAttachmentFiles
 
   const handleAttachmentUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const files = Array.from(e.target.files ?? [])
@@ -362,7 +413,12 @@ export function IssueDetailModal({ issue, users, open, onOpenChange, onOpenDetai
     if (imageInputRef.current) imageInputRef.current.value = ""
   }
 
-
+  const handlePaste = (e: React.ClipboardEvent<HTMLDivElement>) => {
+    const files = Array.from(e.clipboardData?.files ?? []).filter((f) => f.type.startsWith("image/"))
+    if (files.length === 0) return
+    e.preventDefault()
+    void uploadAttachmentFiles(files)
+  }
 
   const removeAttachment = async (att: Attachment) => {
     const next = currentAttachments.filter((a) => a.url !== att.url)
@@ -435,7 +491,7 @@ export function IssueDetailModal({ issue, users, open, onOpenChange, onOpenDetai
 
   return (
     <Dialog open={show} onOpenChange={onOpenChange}>
-      <DialogContent className="!max-w-2xl !max-h-[90vh] !overflow-y-auto !rounded-xl !border-0 !p-0 sm:!max-w-2xl max-md:!inset-0 max-md:!top-0 max-md:!left-0 max-md:!h-[100dvh] max-md:!max-h-[100dvh] max-md:!w-full max-md:!max-w-full max-md:!translate-x-0 max-md:!translate-y-0 max-md:!rounded-none" showCloseButton={false}>
+      <DialogContent className="!max-w-2xl !max-h-[90vh] !overflow-y-auto !rounded-xl !border-0 !p-0 sm:!max-w-2xl max-md:!inset-0 max-md:!top-0 max-md:!left-0 max-md:!h-[100dvh] max-md:!max-h-[100dvh] max-md:!w-full max-md:!max-w-full max-md:!translate-x-0 max-md:!translate-y-0 max-md:!rounded-none" showCloseButton={false} onPaste={handlePaste}>
         <DialogTitle className="sr-only">{currentProject?.code ?? "?"}-{data.display_id}</DialogTitle>
         <div className="flex flex-col gap-0">
           <div className="flex flex-col gap-4 px-5 pb-6 pt-6">
@@ -556,6 +612,84 @@ export function IssueDetailModal({ issue, users, open, onOpenChange, onOpenDetai
                 <FileText className="size-3.5" />
                 Add document
               </button>
+              {checklist ? (
+                <div className="mt-3 rounded-lg border border-border/50 bg-muted/10 p-3">
+                  <div className="flex items-center gap-2">
+                    <ListChecks className="size-3.5 shrink-0 text-muted-foreground/60" />
+                    <input
+                      value={checklistTitleDraft}
+                      onChange={(e) => setChecklistTitleDraft(e.target.value)}
+                      onBlur={updateChecklistTitle}
+                      onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); e.currentTarget.blur() } }}
+                      className="min-w-0 flex-1 border-none bg-transparent p-0 text-sm font-medium outline-none ring-0"
+                    />
+                    <button
+                      onClick={() => saveChecklist(null)}
+                      className="rounded p-0.5 text-muted-foreground/40 transition-colors hover:text-foreground"
+                      title="Remove checklist"
+                    >
+                      <Trash2 className="size-3.5" />
+                    </button>
+                  </div>
+                  <div className="mt-2 flex flex-col gap-1">
+                    {checklist.items.length === 0 && (
+                      <span className="text-xs text-muted-foreground/40">No items yet</span>
+                    )}
+                    {checklist.items.map((item) => (
+                      <div key={item.id} className="group flex items-center gap-2">
+                        <button
+                          onClick={() => toggleChecklistItem(item.id)}
+                          className={cn(
+                            "flex size-4 shrink-0 items-center justify-center rounded border transition-colors",
+                            item.done
+                              ? "border-green-400/60 bg-green-400/20 text-green-400"
+                              : "border-border/60 text-transparent hover:border-border"
+                          )}
+                        >
+                          <Check className="size-3" />
+                        </button>
+                        <input
+                          defaultValue={item.text}
+                          onBlur={(e) => { if (e.target.value !== item.text) updateChecklistItemText(item.id, e.target.value) }}
+                          onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); e.currentTarget.blur() } }}
+                          className={cn("min-w-0 flex-1 border-none bg-transparent p-0 text-sm outline-none ring-0", item.done && "text-muted-foreground/50 line-through")}
+                        />
+                        <button
+                          onClick={() => removeChecklistItem(item.id)}
+                          className="rounded p-0.5 text-muted-foreground/0 transition-colors group-hover:text-muted-foreground/50 hover:text-foreground"
+                        >
+                          <X className="size-3" />
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                  <div className="mt-2 flex items-center gap-2">
+                    <input
+                      value={newChecklistItem}
+                      onChange={(e) => setNewChecklistItem(e.target.value)}
+                      onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); addChecklistItem() } }}
+                      placeholder="Add item..."
+                      className="h-7 min-w-0 flex-1 rounded border border-border/40 bg-transparent px-2 text-xs outline-none placeholder:text-muted-foreground/30 focus:border-border"
+                    />
+                    <button
+                      onClick={addChecklistItem}
+                      disabled={!newChecklistItem.trim()}
+                      className="flex h-7 items-center gap-1 rounded px-2 text-xs text-muted-foreground transition-colors hover:bg-accent disabled:opacity-40"
+                    >
+                      <Plus className="size-3" />
+                      Add
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <button
+                  onClick={createChecklist}
+                  className="mt-2 inline-flex items-center gap-1.5 rounded px-2 py-1 text-xs text-muted-foreground/50 hover:text-muted-foreground hover:bg-accent transition-colors"
+                >
+                  <ListChecks className="size-3.5" />
+                  Add checklist
+                </button>
+              )}
             </div>
 
           <div className="!mt-0 !rounded-none !border-t !border-border/50 px-5 py-4">

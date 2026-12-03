@@ -81,6 +81,7 @@ export type Database = {
           created_at: string
           updated_at: string
           comments: Json
+          checklist: Json
         }
         Insert: {
           id?: number
@@ -102,6 +103,7 @@ export type Database = {
           created_at?: string
           updated_at?: string
           comments?: Json
+          checklist?: Json
         }
         Update: {
           id?: number
@@ -123,6 +125,7 @@ export type Database = {
           created_at?: string
           updated_at?: string
           comments?: Json
+          checklist?: Json
         }
         Relationships: []
       }

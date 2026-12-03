@@ -332,7 +332,8 @@ export function IssueDetailModal({ issue, users, open, onOpenChange, onOpenDetai
     requireAuth(() => updateIssue(data.id, patch))
 
   const checklist = normalizeChecklist(data.checklist)
-  const saveChecklist = (next: Checklist | null) => guardedUpdate({ checklist: next as unknown as Issue["checklist"] })
+  const saveChecklist = (next: Checklist | null) =>
+    guardedUpdate({ checklist: (next ?? {}) as unknown as Issue["checklist"] })
 
   const createChecklist = () => {
     setChecklistTitleDraft("Checklist")

@@ -1,6 +1,6 @@
 "use client"
 
-import React, { useState, useEffect, useRef } from "react"
+import React, { useState, useEffect, useRef, useCallback } from "react"
 import { createPortal } from "react-dom"
 import type { Issue, IssueStatus, IssuePriority, IssueTeam, IssueType, Attachment, IssueComment } from "@/lib/issues-context"
 import { useIssues } from "@/lib/issues-context"
@@ -88,6 +88,7 @@ function parseDateOnly(s: string): Date {
 
 type ChecklistItem = { id: string; text: string; done: boolean }
 type Checklist = { title: string; items: ChecklistItem[] }
+type ChecklistDraftState = { issueId: number; value: Checklist | null }
 
 function normalizeChecklist(raw: unknown): Checklist | null {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null
@@ -159,9 +160,32 @@ export function IssueDetailModal({ issue, users, open, onOpenChange, onOpenDetai
   const [editingCommentText, setEditingCommentText] = useState("")
   const [newChecklistItem, setNewChecklistItem] = useState("")
   const [checklistTitleDraft, setChecklistTitleDraft] = useState("")
+  const [checklistDraftState, setChecklistDraftState] = useState<ChecklistDraftState | null>(null)
+  const checklistDraftStateRef = useRef<ChecklistDraftState | null>(null)
+  const checklistSaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const previousChecklistIssueIdRef = useRef<number | null>(null)
   const titleRef = useRef<HTMLInputElement>(null)
   const descRef = useRef<HTMLTextAreaElement>(null)
   const imageInputRef = useRef<HTMLInputElement>(null)
+
+  // Checklist edits stay local and are written in one batch after a short idle
+  // period, when the modal closes, or when the user navigates to another issue.
+  const persistChecklistDraft = useCallback(() => {
+    if (checklistSaveTimerRef.current) {
+      clearTimeout(checklistSaveTimerRef.current)
+      checklistSaveTimerRef.current = null
+    }
+    const draft = checklistDraftStateRef.current
+    if (!draft) return
+    checklistDraftStateRef.current = null
+    setChecklistDraftState(null)
+    updateIssue(draft.issueId, { checklist: (draft.value ?? {}) as unknown as Issue["checklist"] })
+  }, [updateIssue])
+
+  const scheduleChecklistSave = useCallback(() => {
+    if (checklistSaveTimerRef.current) clearTimeout(checklistSaveTimerRef.current)
+    checklistSaveTimerRef.current = setTimeout(persistChecklistDraft, 1000)
+  }, [persistChecklistDraft])
 
   // `loading` is true while the target `issue`'s related data is buffering.
   // `data` is what is currently rendered: during loading we keep showing the
@@ -177,6 +201,21 @@ export function IssueDetailModal({ issue, users, open, onOpenChange, onOpenDetai
       setChecklistTitleDraft(normalizeChecklist(data.checklist)?.title ?? "")
     }
   }, [data])
+
+  useEffect(() => {
+    if (!open) persistChecklistDraft()
+  }, [open, persistChecklistDraft])
+
+  useEffect(() => {
+    return () => persistChecklistDraft()
+  }, [persistChecklistDraft])
+
+  useEffect(() => {
+    if (!data) return
+    const previousId = previousChecklistIssueIdRef.current
+    if (previousId !== null && previousId !== data.id) persistChecklistDraft()
+    previousChecklistIssueIdRef.current = data.id
+  }, [data, persistChecklistDraft])
 
   useEffect(() => {
     if (editingDescription && descRef.current) {
@@ -331,47 +370,72 @@ export function IssueDetailModal({ issue, users, open, onOpenChange, onOpenDetai
   const guardedUpdate = (patch: Parameters<typeof updateIssue>[1]) =>
     requireAuth(() => updateIssue(data.id, patch))
 
-  const checklist = normalizeChecklist(data.checklist)
-  const saveChecklist = (next: Checklist | null) =>
-    guardedUpdate({ checklist: (next ?? {}) as unknown as Issue["checklist"] })
+  const getCurrentChecklist = (): Checklist | null => {
+    const draft = checklistDraftStateRef.current
+    if (draft && draft.issueId === data.id) return draft.value
+    return normalizeChecklist(data.checklist)
+  }
+
+  const checklist = checklistDraftState?.issueId === data.id
+    ? checklistDraftState.value
+    : normalizeChecklist(data.checklist)
+
+  const applyChecklist = (next: Checklist | null) => {
+    requireAuth(() => {
+      const draft = { issueId: data.id, value: next }
+      checklistDraftStateRef.current = draft
+      setChecklistDraftState(draft)
+      scheduleChecklistSave()
+    })
+  }
 
   const createChecklist = () => {
     setChecklistTitleDraft("Checklist")
-    saveChecklist({ title: "Checklist", items: [] })
+    applyChecklist({ title: "Checklist", items: [] })
   }
 
   const addChecklistItem = () => {
+    const current = getCurrentChecklist()
     const text = newChecklistItem.trim()
-    if (!checklist || !text) return
-    saveChecklist({ ...checklist, items: [...checklist.items, { id: newChecklistItemId(), text, done: false }] })
+    if (!current || !text) return
+    applyChecklist({ ...current, items: [...current.items, { id: newChecklistItemId(), text, done: false }] })
     setNewChecklistItem("")
   }
 
   const toggleChecklistItem = (itemId: string) => {
-    if (!checklist) return
-    saveChecklist({
-      ...checklist,
-      items: checklist.items.map((item) => (item.id === itemId ? { ...item, done: !item.done } : item)),
+    const current = getCurrentChecklist()
+    if (!current) return
+    applyChecklist({
+      ...current,
+      items: current.items.map((item) => (item.id === itemId ? { ...item, done: !item.done } : item)),
     })
   }
 
   const updateChecklistItemText = (itemId: string, text: string) => {
-    if (!checklist) return
-    saveChecklist({
-      ...checklist,
-      items: checklist.items.map((item) => (item.id === itemId ? { ...item, text } : item)),
+    const current = getCurrentChecklist()
+    if (!current) return
+    applyChecklist({
+      ...current,
+      items: current.items.map((item) => (item.id === itemId ? { ...item, text } : item)),
     })
   }
 
   const removeChecklistItem = (itemId: string) => {
-    if (!checklist) return
-    saveChecklist({ ...checklist, items: checklist.items.filter((item) => item.id !== itemId) })
+    const current = getCurrentChecklist()
+    if (!current) return
+    applyChecklist({ ...current, items: current.items.filter((item) => item.id !== itemId) })
   }
 
   const updateChecklistTitle = () => {
-    if (!checklist) return
-    if (checklistTitleDraft.trim() === checklist.title) return
-    saveChecklist({ ...checklist, title: checklistTitleDraft.trim() || "Checklist" })
+    const current = getCurrentChecklist()
+    if (!current) return
+    if (checklistTitleDraft.trim() === current.title) return
+    applyChecklist({ ...current, title: checklistTitleDraft.trim() || "Checklist" })
+  }
+
+  const openIssue = (target: Issue) => {
+    persistChecklistDraft()
+    onOpenDetail?.(target)
   }
 
   const uploadAttachmentFiles = async (files: File[]) => {
@@ -499,7 +563,7 @@ export function IssueDetailModal({ issue, users, open, onOpenChange, onOpenDetai
             <div className="flex items-center gap-2 text-xs text-muted-foreground/60 font-mono">
               {parentIssue && (
                 <button
-                  onClick={() => { onOpenDetail?.(parentIssue) }}
+                  onClick={() => { openIssue(parentIssue) }}
                   className="flex items-center gap-1 rounded px-1 py-0.5 text-muted-foreground/50 hover:bg-accent hover:text-foreground transition-colors"
                 >
                   <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="m15 18-6-6 6-6"/></svg>
@@ -625,7 +689,7 @@ export function IssueDetailModal({ issue, users, open, onOpenChange, onOpenDetai
                       className="min-w-0 flex-1 border-none bg-transparent p-0 text-sm font-medium outline-none ring-0"
                     />
                     <button
-                      onClick={() => saveChecklist(null)}
+                      onClick={() => applyChecklist(null)}
                       className="rounded p-0.5 text-muted-foreground/40 transition-colors hover:text-foreground"
                       title="Remove checklist"
                     >
@@ -1024,7 +1088,7 @@ export function IssueDetailModal({ issue, users, open, onOpenChange, onOpenDetai
                         if (!blocker) return null
                         const sColor = STATUS_OPTIONS.find((s) => s.value === blocker.status)?.color
                         return (
-                          <div key={dep.id} className="flex items-center gap-2 rounded-md px-2 py-1 text-sm text-muted-foreground hover:bg-accent/50 cursor-pointer" onClick={() => onOpenDetail?.(blocker)}>
+                          <div key={dep.id} className="flex items-center gap-2 rounded-md px-2 py-1 text-sm text-muted-foreground hover:bg-accent/50 cursor-pointer" onClick={() => openIssue(blocker)}>
                             <ShieldOff className={cn("size-3.5 shrink-0", blocker.status === "done" ? "text-green-400" : "text-red-400")} />
                             <Circle className={cn("size-2.5 shrink-0 fill-current", sColor ?? "text-muted-foreground/40")} />
                             <span className="text-xs text-muted-foreground/40 font-mono">{currentProject?.code ?? "?"}-{blocker.display_id}</span>
@@ -1050,7 +1114,7 @@ export function IssueDetailModal({ issue, users, open, onOpenChange, onOpenDetai
                         if (!blocked) return null
                         const sColor = STATUS_OPTIONS.find((s) => s.value === blocked.status)?.color
                         return (
-                          <div key={dep.id} className="flex items-center gap-2 rounded-md px-2 py-1 text-sm text-muted-foreground hover:bg-accent/50 cursor-pointer" onClick={() => onOpenDetail?.(blocked)}>
+                          <div key={dep.id} className="flex items-center gap-2 rounded-md px-2 py-1 text-sm text-muted-foreground hover:bg-accent/50 cursor-pointer" onClick={() => openIssue(blocked)}>
                             <ShieldAlert className="size-3.5 shrink-0 text-amber-400" />
                             <Circle className={cn("size-2.5 shrink-0 fill-current", sColor ?? "text-muted-foreground/40")} />
                             <span className="text-xs text-muted-foreground/40 font-mono">{currentProject?.code ?? "?"}-{blocked.display_id}</span>
@@ -1112,7 +1176,7 @@ export function IssueDetailModal({ issue, users, open, onOpenChange, onOpenDetai
                       <div
                         key={child.id}
                         className="flex cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-sm text-muted-foreground hover:bg-accent/50"
-                        onClick={() => onOpenDetail?.(child)}
+                        onClick={() => openIssue(child)}
                       >
                         <Circle className={cn("size-3 shrink-0 fill-current", sColor ?? "text-muted-foreground/40")} />
                         <span className="text-xs text-muted-foreground/40 font-mono">{child.id}</span>

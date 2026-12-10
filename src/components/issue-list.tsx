@@ -668,12 +668,12 @@ export function IssueList({ title, issues, focusId, showTypeFilter = true }: Pro
                                       data-due-btn
                                       onClick={(e) => e.stopPropagation()}
                                       className={cn(
-                                        "flex h-7 w-14 shrink-0 items-center gap-1 rounded px-0.5 text-xs transition-colors hover:bg-accent",
+                                        "flex h-7 w-[4.75rem] shrink-0 items-center gap-1 whitespace-nowrap rounded px-0.5 text-xs transition-colors hover:bg-accent",
                                         issue.due_date ? "text-muted-foreground/60" : "text-transparent"
                                       )}
                                     >
                                       <CalendarIcon className={cn("size-3 shrink-0", !issue.due_date && "text-muted-foreground/0 group-hover:text-muted-foreground/30")} />
-                                      {issue.due_date ? format(new Date(issue.due_date), "MMM d") : ""}
+                                      <span className="whitespace-nowrap">{issue.due_date ? format(new Date(issue.due_date), "MMM d") : ""}</span>
                                     </button>
                                   }
                                 />
@@ -1076,12 +1076,12 @@ export function IssueList({ title, issues, focusId, showTypeFilter = true }: Pro
                             data-due-btn
                             onClick={(e) => e.stopPropagation()}
                             className={cn(
-                              "hidden h-7 w-14 shrink-0 items-center gap-1 rounded px-0.5 text-xs md:flex transition-colors hover:bg-accent",
+                              "hidden h-7 w-[4.75rem] shrink-0 items-center gap-1 whitespace-nowrap rounded px-0.5 text-xs md:flex transition-colors hover:bg-accent",
                               issue.due_date ? "text-muted-foreground/60" : "text-transparent"
                             )}
                           >
                             <CalendarIcon className={cn("size-3 shrink-0", !issue.due_date && "text-muted-foreground/0 group-hover:text-muted-foreground/30")} />
-                            {issue.due_date ? format(new Date(issue.due_date), "MMM d") : ""}
+                            <span className="whitespace-nowrap">{issue.due_date ? format(new Date(issue.due_date), "MMM d") : ""}</span>
                           </button>
                         }
                       />

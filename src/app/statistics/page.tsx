@@ -13,7 +13,7 @@ import { Circle, ChevronDown, CircleDot, CircleCheck, CircleOff, Eye, ArrowUp, A
 import { cn, userAvatarColor } from "@/lib/utils"
 import { UserDisplayName } from "@/components/ui/display-name"
 import { useDeptMap } from "@/lib/use-dept-map"
-import { startOfMonth, startOfDay, endOfDay, eachDayOfInterval, format, subDays } from "date-fns"
+import { startOfDay, endOfDay, eachDayOfInterval, format, subDays } from "date-fns"
 
 const statusLabels: Record<IssueStatus, string> = {
   backlog: "Backlog", todo: "Todo", in_progress: "In Progress", in_review: "In Review", done: "Done",
@@ -399,7 +399,7 @@ export default function StatisticsPage() {
             {([
               { key: "overview", label: "Overview" },
               { key: "week", label: "Last 7 Days" },
-              { key: "month", label: "This Month" },
+              { key: "month", label: "Last 30 Days" },
             ] as { key: "overview" | "week" | "month"; label: string }[]).map((t) => (
               <button
                 key={t.key}
@@ -609,8 +609,8 @@ export default function StatisticsPage() {
         <div className="flex-1 overflow-auto px-6 py-5">
           <div className="mx-auto max-w-3xl space-y-6">
             <CompletedPanel
-              title={tab === "week" ? "Tasks completed in the last 7 days" : "Tasks completed this month"}
-              since={tab === "week" ? subDays(startOfDay(new Date()), 6) : startOfMonth(new Date())}
+              title={tab === "week" ? "Tasks completed in the last 7 days" : "Tasks completed in the last 30 days"}
+              since={tab === "week" ? subDays(startOfDay(new Date()), 6) : subDays(startOfDay(new Date()), 29)}
               issues={issues}
               users={users}
               milestones={milestones}

@@ -353,6 +353,7 @@ export default function StatisticsPage() {
     from: subDays(startOfDay(new Date()), 29),
     to: startOfDay(new Date()),
   }))
+  const [rangeDraft, setRangeDraft] = useState<{ from: Date | undefined; to?: Date }>({ from: undefined })
   const [customRangeOpen, setCustomRangeOpen] = useState(false)
   const [selectedMilestoneId, setSelectedMilestoneId] = useState<number | null>(null)
   const [creating, setCreating] = useState(false)
@@ -624,7 +625,14 @@ export default function StatisticsPage() {
           <div className="mx-auto max-w-3xl space-y-6">
             {tab === "custom" && (
               <div className="flex flex-wrap items-center gap-2">
-                <Popover open={customRangeOpen} onOpenChange={setCustomRangeOpen}>
+                <Popover
+                  open={customRangeOpen}
+                  onOpenChange={(open) => {
+                    setCustomRangeOpen(open)
+                    // Start a fresh two-click selection each time the picker opens.
+                    if (open) setRangeDraft({ from: undefined })
+                  }}
+                >
                   <PopoverTrigger
                     render={
                       <button className="flex items-center gap-1.5 rounded-md border border-border/30 px-2.5 py-1.5 text-sm text-foreground hover:bg-accent">
@@ -639,13 +647,21 @@ export default function StatisticsPage() {
                   <PopoverContent className="w-auto p-0" align="start">
                     <Calendar
                       mode="range"
-                      selected={customRange}
+                      selected={rangeDraft}
                       onSelect={(range) => {
-                        if (!range?.from) return
-                        setCustomRange({ from: range.from, to: range.to })
-                        if (range.to) setCustomRangeOpen(false)
+                        setRangeDraft({ from: range?.from, to: range?.to })
+                        if (range?.from) setCustomRange({ from: range.from, to: range.to })
                       }}
                     />
+                    <div className="border-t border-border/50 p-1">
+                      <button
+                        disabled={!rangeDraft.from}
+                        className="flex w-full items-center justify-center rounded-md px-2 py-1.5 text-xs text-muted-foreground hover:bg-accent disabled:opacity-40"
+                        onClick={() => setCustomRangeOpen(false)}
+                      >
+                        Apply
+                      </button>
+                    </div>
                   </PopoverContent>
                 </Popover>
                 <button

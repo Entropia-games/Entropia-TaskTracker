@@ -668,7 +668,7 @@ export function IssueList({ title, issues, focusId, showTypeFilter = true }: Pro
                                       data-due-btn
                                       onClick={(e) => e.stopPropagation()}
                                       className={cn(
-                                        "flex h-7 w-[4.75rem] shrink-0 items-center gap-1 whitespace-nowrap rounded px-0.5 text-xs transition-colors hover:bg-accent",
+                                        "flex h-7 w-[4.75rem] shrink-0 items-center justify-center gap-1 whitespace-nowrap rounded px-0.5 text-xs transition-colors hover:bg-accent",
                                         issue.due_date ? "text-muted-foreground/60" : "text-transparent"
                                       )}
                                     >
@@ -1076,7 +1076,7 @@ export function IssueList({ title, issues, focusId, showTypeFilter = true }: Pro
                             data-due-btn
                             onClick={(e) => e.stopPropagation()}
                             className={cn(
-                              "hidden h-7 w-[4.75rem] shrink-0 items-center gap-1 whitespace-nowrap rounded px-0.5 text-xs md:flex transition-colors hover:bg-accent",
+                              "hidden h-7 w-[4.75rem] shrink-0 items-center justify-center gap-1 whitespace-nowrap rounded px-0.5 text-xs md:flex transition-colors hover:bg-accent",
                               issue.due_date ? "text-muted-foreground/60" : "text-transparent"
                             )}
                           >

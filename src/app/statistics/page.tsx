@@ -8,8 +8,9 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog"
 import { Button } from "@/components/ui/button"
+import { Calendar } from "@/components/ui/calendar"
 import { Avatar, AvatarFallback } from "@/components/ui/avatar"
-import { Circle, ChevronDown, CircleDot, CircleCheck, CircleOff, Eye, ArrowUp, ArrowDown, Minus, AlertCircle, Layers, Plus, X, Diamond } from "lucide-react"
+import { Circle, ChevronDown, CircleDot, CircleCheck, CircleOff, Eye, ArrowUp, ArrowDown, Minus, AlertCircle, Layers, Plus, X, Diamond, CalendarIcon } from "lucide-react"
 import { cn, userAvatarColor } from "@/lib/utils"
 import { UserDisplayName } from "@/components/ui/display-name"
 import { useDeptMap } from "@/lib/use-dept-map"
@@ -52,6 +53,7 @@ type UserRow = Database["public"]["Tables"]["users"]["Row"]
 function CompletedPanel({
   title,
   since,
+  until,
   issues,
   users,
   milestones,
@@ -59,6 +61,7 @@ function CompletedPanel({
 }: {
   title: string
   since: Date
+  until?: Date
   issues: Issue[]
   users: UserRow[]
   milestones: Milestone[]
@@ -78,9 +81,14 @@ function CompletedPanel({
   const deptMap = useDeptMap()
 
   const completed = useMemo(() => {
-    const sinceMs = since.getTime()
+    const sinceMs = startOfDay(since).getTime()
+    const untilMs = until ? endOfDay(until).getTime() : Number.POSITIVE_INFINITY
     return issues
-      .filter((i) => i.status === "done" && i.updated_at && new Date(i.updated_at).getTime() >= sinceMs)
+      .filter((i) => {
+        if (i.status !== "done" || !i.updated_at) return false
+        const t = new Date(i.updated_at).getTime()
+        return t >= sinceMs && t <= untilMs
+      })
       .filter((i) =>
         (!priorityFilter || i.priority === priorityFilter) &&
         (!teamFilter || i.team === teamFilter) &&
@@ -89,7 +97,7 @@ function CompletedPanel({
         (typeFilter === "all" || (typeFilter === "issue" ? !i.is_epic : i.is_epic))
       )
       .sort((a, b) => new Date(b.updated_at).getTime() - new Date(a.updated_at).getTime())
-  }, [issues, since, priorityFilter, teamFilter, milestoneFilter, assigneeFilter, typeFilter])
+  }, [issues, since, until, priorityFilter, teamFilter, milestoneFilter, assigneeFilter, typeFilter])
 
   return (
     <div className="space-y-4">
@@ -340,7 +348,12 @@ function BurnupChart({ issues }: { issues: Issue[] }) {
 export default function StatisticsPage() {
   const { issues, milestones, createMilestone, deleteMilestone, currentProject } = useIssues()
   const [users, setUsers] = useState<UserRow[]>([])
-  const [tab, setTab] = useState<"overview" | "week" | "month">("overview")
+  const [tab, setTab] = useState<"overview" | "week" | "month" | "custom">("overview")
+  const [customRange, setCustomRange] = useState<{ from: Date; to?: Date }>(() => ({
+    from: subDays(startOfDay(new Date()), 29),
+    to: startOfDay(new Date()),
+  }))
+  const [customRangeOpen, setCustomRangeOpen] = useState(false)
   const [selectedMilestoneId, setSelectedMilestoneId] = useState<number | null>(null)
   const [creating, setCreating] = useState(false)
   const [newName, setNewName] = useState("")
@@ -400,7 +413,8 @@ export default function StatisticsPage() {
               { key: "overview", label: "Overview" },
               { key: "week", label: "Last 7 Days" },
               { key: "month", label: "Last 30 Days" },
-            ] as { key: "overview" | "week" | "month"; label: string }[]).map((t) => (
+              { key: "custom", label: "Custom Time" },
+            ] as { key: "overview" | "week" | "month" | "custom"; label: string }[]).map((t) => (
               <button
                 key={t.key}
                 onClick={() => setTab(t.key)}
@@ -608,9 +622,52 @@ export default function StatisticsPage() {
       ) : (
         <div className="flex-1 overflow-auto px-6 py-5">
           <div className="mx-auto max-w-3xl space-y-6">
+            {tab === "custom" && (
+              <div className="flex flex-wrap items-center gap-2">
+                <Popover open={customRangeOpen} onOpenChange={setCustomRangeOpen}>
+                  <PopoverTrigger
+                    render={
+                      <button className="flex items-center gap-1.5 rounded-md border border-border/30 px-2.5 py-1.5 text-sm text-foreground hover:bg-accent">
+                        <CalendarIcon className="size-3.5 text-muted-foreground" />
+                        {customRange.to
+                          ? `${format(customRange.from, "MMM d, yyyy")} – ${format(customRange.to, "MMM d, yyyy")}`
+                          : format(customRange.from, "MMM d, yyyy")}
+                        <ChevronDown className="size-3 text-muted-foreground" />
+                      </button>
+                    }
+                  />
+                  <PopoverContent className="w-auto p-0" align="start">
+                    <Calendar
+                      mode="range"
+                      selected={customRange}
+                      onSelect={(range) => {
+                        if (!range?.from) return
+                        setCustomRange({ from: range.from, to: range.to })
+                        if (range.to) setCustomRangeOpen(false)
+                      }}
+                    />
+                  </PopoverContent>
+                </Popover>
+                <button
+                  className="text-xs text-muted-foreground/50 transition-colors hover:text-foreground"
+                  onClick={() => setCustomRange({ from: subDays(startOfDay(new Date()), 29), to: startOfDay(new Date()) })}
+                >
+                  Reset to last 30 days
+                </button>
+              </div>
+            )}
             <CompletedPanel
-              title={tab === "week" ? "Tasks completed in the last 7 days" : "Tasks completed in the last 30 days"}
-              since={tab === "week" ? subDays(startOfDay(new Date()), 6) : subDays(startOfDay(new Date()), 29)}
+              title={
+                tab === "week"
+                  ? "Tasks completed in the last 7 days"
+                  : tab === "month"
+                    ? "Tasks completed in the last 30 days"
+                    : customRange.to
+                      ? `Tasks completed ${format(customRange.from, "MMM d, yyyy")} – ${format(customRange.to, "MMM d, yyyy")}`
+                      : `Tasks completed since ${format(customRange.from, "MMM d, yyyy")}`
+              }
+              since={tab === "week" ? subDays(startOfDay(new Date()), 6) : tab === "month" ? subDays(startOfDay(new Date()), 29) : customRange.from}
+              until={tab === "custom" ? (customRange.to ?? customRange.from) : undefined}
               issues={issues}
               users={users}
               milestones={milestones}

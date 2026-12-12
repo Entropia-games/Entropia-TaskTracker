@@ -226,6 +226,8 @@ function EditorContent() {
 
     let tooltip: HTMLDivElement | null = null
     let activeSrc = ""
+    let lastX = 0
+    let lastY = 0
     const sizeCache = new Map<string, string>()
     const pendingNames = new Set<string>()
 
@@ -233,7 +235,7 @@ function EditorContent() {
       if (tooltip) return tooltip
       tooltip = document.createElement("div")
       tooltip.className = "image-info-tooltip"
-      tooltip.style.cssText = "position:fixed;z-index:9999;padding:4px 8px;border-radius:4px;background:#1a1a1a;color:#ddd;font-size:11px;pointer-events:none;white-space:nowrap;opacity:0;transition:opacity .15s;box-shadow:0 2px 8px rgba(0,0,0,.4)"
+      tooltip.style.cssText = "position:fixed;z-index:9999;max-width:min(420px,calc(100vw - 24px));padding:4px 8px;border-radius:4px;background:#1a1a1a;color:#ddd;font-size:11px;line-height:1.4;pointer-events:none;white-space:normal;overflow-wrap:anywhere;opacity:0;transition:opacity .15s;box-shadow:0 2px 8px rgba(0,0,0,.4)"
       document.body.appendChild(tooltip)
       return tooltip
     }
@@ -242,15 +244,26 @@ function EditorContent() {
       const alt = img.getAttribute("alt")?.trim()
       const keyMatch = src.match(/\/f\/([^/?#]+)/)
       const cachedName = getImageName(src)
-      const fallback = keyMatch ? keyMatch[1].slice(0, 16) + "..." : src.split("/").pop()?.split("?")[0] || "unknown"
+      const fallback = keyMatch ? keyMatch[1] : src.split("/").pop()?.split("?")[0] || "unknown"
       const hasGoodAlt = !!alt && alt !== "image"
       return { name: cachedName || (hasGoodAlt ? alt! : fallback), needsFetch: !cachedName && !hasGoodAlt && !!keyMatch }
+    }
+
+    // Keep the whole tooltip inside the viewport even when the name is long
+    // or grows after the async name/size lookups finish.
+    const positionTooltip = () => {
+      if (!tooltip) return
+      const x = Math.max(8, Math.min(lastX + 12, window.innerWidth - tooltip.offsetWidth - 8))
+      const y = Math.max(8, Math.min(lastY + 12, window.innerHeight - tooltip.offsetHeight - 8))
+      tooltip.style.left = `${x}px`
+      tooltip.style.top = `${y}px`
     }
 
     const renderTooltip = (src: string, name: string) => {
       if (!tooltip || activeSrc !== src) return
       const size = sizeCache.get(src)
       tooltip.textContent = size ? `${name} · ${size}` : `${name} · ...`
+      positionTooltip()
     }
 
     const showTooltip = (img: HTMLImageElement, e: MouseEvent) => {
@@ -294,8 +307,9 @@ function EditorContent() {
           })
       }
 
-      t.style.left = `${e.clientX + 12}px`
-      t.style.top = `${e.clientY + 12}px`
+      lastX = e.clientX
+      lastY = e.clientY
+      positionTooltip()
       t.style.opacity = "1"
     }
 

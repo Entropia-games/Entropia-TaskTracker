@@ -63,6 +63,7 @@ type Props = {
   x: number
   y: number
   onChange: (changes: Partial<Issue>) => void
+  selectionCount?: number
   onClose: () => void
 }
 
@@ -81,7 +82,7 @@ function MenuItem({ label, icon, itemRef, onHover, onClick }: { label: string; i
   )
 }
 
-export function IssueContextMenu({ issue, users, x, y, onChange, onClose }: Props) {
+export function IssueContextMenu({ issue, users, x, y, onChange, selectionCount, onClose }: Props) {
   const { milestones } = useIssues()
   const deptMap = useDeptMap()
   const [sub, setSub] = useState<SubKey | null>(null)
@@ -137,7 +138,13 @@ export function IssueContextMenu({ issue, users, x, y, onChange, onClose }: Prop
           return <TypeIcon className={cn("size-3 shrink-0", issueTypeColor(issue.issue_type))} />
         })()}
         <span className="truncate text-[11px] text-muted-foreground/70">{issue.title}</span>
+        {selectionCount ? (
+          <span className="ml-auto shrink-0 rounded bg-primary/15 px-1.5 py-0.5 text-[10px] text-primary">{selectionCount} selected</span>
+        ) : null}
       </div>
+      {selectionCount ? (
+        <div className="px-2 pb-1.5 text-[10px] text-muted-foreground/50">Changes apply to all {selectionCount} issues</div>
+      ) : null}
       <div className="h-px bg-border/40" />
       <div className="relative mt-1">
         <MenuItem

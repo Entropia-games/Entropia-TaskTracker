@@ -40,6 +40,7 @@ import {   Circle, ChevronDown, Trash2, X, ArrowUp, ArrowDown, ArrowUpDown, Minu
 import { CreateIssueModal } from "@/components/create-issue-modal"
 import { IssueDetailModal } from "@/components/issue-detail-modal"
 import { IssueContextMenu } from "@/components/issue-context-menu"
+import { BulkEditMenu } from "@/components/bulk-edit-menu"
 import { useIssues, type Issue, type IssueStatus, type IssuePriority, type IssueTeam, type IssueType, type Milestone } from "@/lib/issues-context"
 import { TYPE_OPTIONS, issueTypeIcon, issueTypeColor } from "@/lib/issue-types"
 import { useAuthGate } from "@/lib/auth-gate-context"
@@ -165,7 +166,7 @@ const boardCollisionDetection: CollisionDetection = (args) => {
 }
 
 export function IssueList({ title, issues, focusId, showTypeFilter = true }: Props) {
-  const { issues: allIssues, deleteIssues, updateIssue, currentProject, milestones: projectMilestones, depsVersion, issueEpics, setIssueEpics } = useIssues()
+  const { issues: allIssues, deleteIssues, updateIssue, updateIssues, currentProject, milestones: projectMilestones, depsVersion, issueEpics, setIssueEpics } = useIssues()
   const { requireAuth } = useAuthGate()
   const [selectedIds, setSelectedIds] = useState<Set<number>>(new Set())
   const [detailIssueId, setDetailIssueId] = useState<number | null>(null)
@@ -210,10 +211,23 @@ export function IssueList({ title, issues, focusId, showTypeFilter = true }: Pro
   const [blockersByIssue, setBlockersByIssue] = useState<Map<number, number[]>>(new Map())
   const [blockingIds, setBlockingIds] = useState<Set<number>>(new Set())
 
+  // Editing an issue that is part of the selection updates the whole group.
+  const applyIssueChange = (id: number, changes: Partial<Issue>) => {
+    const ids = selectedIds.has(id) && selectedIds.size > 1 ? Array.from(selectedIds) : [id]
+    requireAuth(() => (ids.length > 1 ? updateIssues(ids, changes) : updateIssue(ids[0], changes)))
+  }
+
+  // Explicit bulk edit from the selection toolbar (no single issue involved).
+  const applyBulkChange = (changes: Partial<Issue>) => {
+    if (selectedIds.size === 0) return
+    const ids = Array.from(selectedIds)
+    requireAuth(() => (ids.length > 1 ? updateIssues(ids, changes) : updateIssue(ids[0], changes)))
+  }
+
   const applyCtxChange = (changes: Partial<Issue>) => {
     if (!ctxMenu) return
-    requireAuth(() => updateIssue(ctxMenu.issue.id, changes))
     setCtxMenu(null)
+    applyIssueChange(ctxMenu.issue.id, changes)
   }
 
   useEffect(() => {
@@ -343,7 +357,13 @@ export function IssueList({ title, issues, focusId, showTypeFilter = true }: Pro
     if (targetStatus) {
       const draggedIssue = allIssues.find((i) => i.id === draggedId)
       if (draggedIssue && draggedIssue.status !== targetStatus) {
-        requireAuth(() => updateIssue(draggedId, { status: targetStatus }))
+        // Dragging one of several selected issues moves the whole selection.
+        const idsToMove = selectedIds.has(draggedId) && selectedIds.size > 1
+          ? Array.from(selectedIds).filter((id) => allIssues.find((i) => i.id === id)?.status !== targetStatus)
+          : [draggedId]
+        requireAuth(() => (idsToMove.length > 1
+          ? updateIssues(idsToMove, { status: targetStatus })
+          : updateIssue(idsToMove[0], { status: targetStatus })))
       }
     }
   }
@@ -682,7 +702,7 @@ export function IssueList({ title, issues, focusId, showTypeFilter = true }: Pro
                                     mode="single"
                                     selected={issue.due_date ? new Date(issue.due_date) : undefined}
                                     onSelect={(date) => {
-                                      requireAuth(() => updateIssue(issue.id, { due_date: date ? format(date, "yyyy-MM-dd") : null }))
+                                      applyIssueChange(issue.id, { due_date: date ? format(date, "yyyy-MM-dd") : null })
                                       setOpenDueDatePopover(null)
                                     }}
                                   />
@@ -690,7 +710,7 @@ export function IssueList({ title, issues, focusId, showTypeFilter = true }: Pro
                                     <div className="border-t border-border/50 p-1">
                                       <button
                                         className="flex w-full items-center justify-center rounded-md px-2 py-1.5 text-xs text-muted-foreground hover:bg-accent"
-                                        onClick={(e) => { e.stopPropagation(); requireAuth(() => updateIssue(issue.id, { due_date: null })); setOpenDueDatePopover(null) }}
+                                        onClick={(e) => { e.stopPropagation(); applyIssueChange(issue.id, { due_date: null }); setOpenDueDatePopover(null) }}
                                       >
                                         Clear date
                                       </button>
@@ -729,7 +749,7 @@ export function IssueList({ title, issues, focusId, showTypeFilter = true }: Pro
                                       <button
                                         key={p}
                                         className={cn("flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-xs hover:bg-accent", issue.priority === p ? "text-foreground" : "text-muted-foreground")}
-                                        onClick={(e) => { e.stopPropagation(); requireAuth(() => updateIssue(issue.id, { priority: p })); setOpenPriorityPopover(null) }}
+                                        onClick={(e) => { e.stopPropagation(); applyIssueChange(issue.id, { priority: p }); setOpenPriorityPopover(null) }}
                                       >
                                         <PIcon className={cn("size-3.5", priorityColors[p])} />
                                         <span className="capitalize">{p}</span>
@@ -870,7 +890,7 @@ export function IssueList({ title, issues, focusId, showTypeFilter = true }: Pro
                                 <PopoverContent className="w-32 p-1" align="start">
                                   <button
                                     className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-sm text-muted-foreground hover:bg-accent"
-                                      onClick={(e) => { e.stopPropagation(); requireAuth(() => updateIssue(issue.id, { team: null })); setOpenTeamPopover(null) }}
+                                      onClick={(e) => { e.stopPropagation(); applyIssueChange(issue.id, { team: null }); setOpenTeamPopover(null) }}
                                   >
                                     <Circle className="size-3 text-muted-foreground/40" />
                                     No Team
@@ -879,7 +899,7 @@ export function IssueList({ title, issues, focusId, showTypeFilter = true }: Pro
                                     <button
                                       key={t}
                                       className={cn("flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-sm hover:bg-accent", issue.team === t ? "text-foreground" : "text-muted-foreground")}
-                                      onClick={(e) => { e.stopPropagation(); requireAuth(() => updateIssue(issue.id, { team: t })); setOpenTeamPopover(null) }}
+                                      onClick={(e) => { e.stopPropagation(); applyIssueChange(issue.id, { team: t }); setOpenTeamPopover(null) }}
                                     >
                                       <Circle className={cn("size-3", teamColors[t])} />
                                       {t}
@@ -906,7 +926,7 @@ export function IssueList({ title, issues, focusId, showTypeFilter = true }: Pro
                                 <PopoverContent className="w-40 p-1" align="start">
                                   <button
                                     className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-sm text-muted-foreground hover:bg-accent"
-                                      onClick={(e) => { e.stopPropagation(); requireAuth(() => updateIssue(issue.id, { milestone_id: null })); setOpenMilestonePopover(null) }}
+                                      onClick={(e) => { e.stopPropagation(); applyIssueChange(issue.id, { milestone_id: null }); setOpenMilestonePopover(null) }}
                                   >
                                     <Diamond className="size-3 text-muted-foreground/40" />
                                     No Milestone
@@ -915,7 +935,7 @@ export function IssueList({ title, issues, focusId, showTypeFilter = true }: Pro
                                     <button
                                       key={m.id}
                                       className={cn("flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-sm hover:bg-accent", issue.milestone_id === m.id ? "text-foreground" : "text-muted-foreground")}
-                                      onClick={(e) => { e.stopPropagation(); requireAuth(() => updateIssue(issue.id, { milestone_id: m.id })); setOpenMilestonePopover(null) }}
+                                      onClick={(e) => { e.stopPropagation(); applyIssueChange(issue.id, { milestone_id: m.id }); setOpenMilestonePopover(null) }}
                                     >
                                       <Diamond className="size-3 text-red-400/60 shrink-0" />
                                       {m.name}
@@ -951,7 +971,7 @@ export function IssueList({ title, issues, focusId, showTypeFilter = true }: Pro
                                 <PopoverContent className="w-36 p-1" align="end">
                                   <button
                                     className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-sm text-muted-foreground hover:bg-accent"
-                                      onClick={(e) => { e.stopPropagation(); requireAuth(() => updateIssue(issue.id, { assignee_id: null })); setOpenAssigneePopover(null) }}
+                                      onClick={(e) => { e.stopPropagation(); applyIssueChange(issue.id, { assignee_id: null }); setOpenAssigneePopover(null) }}
                                   >
                                     <Circle className="size-3 text-muted-foreground/40" />
                                     No Assignee
@@ -960,7 +980,7 @@ export function IssueList({ title, issues, focusId, showTypeFilter = true }: Pro
                                     <button
                                       key={u.id}
                                       className={cn("flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-sm hover:bg-accent", issue.assignee_id === u.id ? "text-foreground" : "text-muted-foreground")}
-                                      onClick={(e) => { e.stopPropagation(); requireAuth(() => updateIssue(issue.id, { assignee_id: u.id })); setOpenAssigneePopover(null) }}
+                                      onClick={(e) => { e.stopPropagation(); applyIssueChange(issue.id, { assignee_id: u.id }); setOpenAssigneePopover(null) }}
                                     >
                                         <Avatar className="size-5">
                                           <AvatarFallback className={cn(userAvatarColor((u.name ?? u.email)), "text-[9px]")}>{(u.name ?? u.email)[0].toUpperCase()}</AvatarFallback>
@@ -1051,7 +1071,7 @@ export function IssueList({ title, issues, focusId, showTypeFilter = true }: Pro
                             <button
                               key={p}
                               className={cn("flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-xs hover:bg-accent", issue.priority === p ? "text-foreground" : "text-muted-foreground")}
-                              onClick={(e) => { e.stopPropagation(); requireAuth(() => updateIssue(issue.id, { priority: p })); setOpenPriorityPopover(null) }}
+                              onClick={(e) => { e.stopPropagation(); applyIssueChange(issue.id, { priority: p }); setOpenPriorityPopover(null) }}
                             >
                               <PIcon className={cn("size-3.5", priorityColors[p])} />
                               <span className="capitalize">{p}</span>
@@ -1090,7 +1110,7 @@ export function IssueList({ title, issues, focusId, showTypeFilter = true }: Pro
                           mode="single"
                           selected={issue.due_date ? new Date(issue.due_date) : undefined}
                           onSelect={(date) => {
-                            requireAuth(() => updateIssue(issue.id, { due_date: date ? format(date, "yyyy-MM-dd") : null }))
+                            applyIssueChange(issue.id, { due_date: date ? format(date, "yyyy-MM-dd") : null })
                             setOpenDueDatePopover(null)
                           }}
                         />
@@ -1098,7 +1118,7 @@ export function IssueList({ title, issues, focusId, showTypeFilter = true }: Pro
                           <div className="border-t border-border/50 p-1">
                             <button
                               className="flex w-full items-center justify-center rounded-md px-2 py-1.5 text-xs text-muted-foreground hover:bg-accent"
-                              onClick={(e) => { e.stopPropagation(); requireAuth(() => updateIssue(issue.id, { due_date: null })); setOpenDueDatePopover(null) }}
+                              onClick={(e) => { e.stopPropagation(); applyIssueChange(issue.id, { due_date: null }); setOpenDueDatePopover(null) }}
                             >
                               Clear date
                             </button>
@@ -1246,7 +1266,7 @@ export function IssueList({ title, issues, focusId, showTypeFilter = true }: Pro
                       <PopoverContent className="w-32 p-1" align="start">
                         <button
                           className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-sm text-muted-foreground hover:bg-accent"
-                            onClick={(e) => { e.stopPropagation(); requireAuth(() => updateIssue(issue.id, { team: null })); setOpenTeamPopover(null) }}
+                            onClick={(e) => { e.stopPropagation(); applyIssueChange(issue.id, { team: null }); setOpenTeamPopover(null) }}
                         >
                           <Circle className="size-3 text-muted-foreground/40" />
                           No Team
@@ -1255,7 +1275,7 @@ export function IssueList({ title, issues, focusId, showTypeFilter = true }: Pro
                           <button
                             key={t}
                             className={cn("flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-sm hover:bg-accent", issue.team === t ? "text-foreground" : "text-muted-foreground")}
-                            onClick={(e) => { e.stopPropagation(); requireAuth(() => updateIssue(issue.id, { team: t })); setOpenTeamPopover(null) }}
+                            onClick={(e) => { e.stopPropagation(); applyIssueChange(issue.id, { team: t }); setOpenTeamPopover(null) }}
                           >
                             <Circle className={cn("size-3", teamColors[t])} />
                             {t}
@@ -1284,7 +1304,7 @@ export function IssueList({ title, issues, focusId, showTypeFilter = true }: Pro
                       <PopoverContent className="w-40 p-1" align="start">
                         <button
                           className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-sm text-muted-foreground hover:bg-accent"
-                            onClick={(e) => { e.stopPropagation(); requireAuth(() => updateIssue(issue.id, { milestone_id: null })); setOpenMilestonePopover(null) }}
+                            onClick={(e) => { e.stopPropagation(); applyIssueChange(issue.id, { milestone_id: null }); setOpenMilestonePopover(null) }}
                         >
                           <Diamond className="size-3 text-muted-foreground/40" />
                           No Milestone
@@ -1293,7 +1313,7 @@ export function IssueList({ title, issues, focusId, showTypeFilter = true }: Pro
                           <button
                             key={m.id}
                             className={cn("flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-sm hover:bg-accent", issue.milestone_id === m.id ? "text-foreground" : "text-muted-foreground")}
-                            onClick={(e) => { e.stopPropagation(); requireAuth(() => updateIssue(issue.id, { milestone_id: m.id })); setOpenMilestonePopover(null) }}
+                            onClick={(e) => { e.stopPropagation(); applyIssueChange(issue.id, { milestone_id: m.id }); setOpenMilestonePopover(null) }}
                           >
                             <Diamond className="size-3 text-red-400/60 shrink-0" />
                             {m.name}
@@ -1330,7 +1350,7 @@ export function IssueList({ title, issues, focusId, showTypeFilter = true }: Pro
                       <PopoverContent className="w-36 p-1" align="end">
                         <button
                           className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-sm text-muted-foreground hover:bg-accent"
-                            onClick={(e) => { e.stopPropagation(); requireAuth(() => updateIssue(issue.id, { assignee_id: null })); setOpenAssigneePopover(null) }}
+                            onClick={(e) => { e.stopPropagation(); applyIssueChange(issue.id, { assignee_id: null }); setOpenAssigneePopover(null) }}
                         >
                           <Circle className="size-3 text-muted-foreground/40" />
                           No Assignee
@@ -1339,7 +1359,7 @@ export function IssueList({ title, issues, focusId, showTypeFilter = true }: Pro
                           <button
                             key={u.id}
                             className={cn("flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-sm hover:bg-accent", issue.assignee_id === u.id ? "text-foreground" : "text-muted-foreground")}
-                            onClick={(e) => { e.stopPropagation(); requireAuth(() => updateIssue(issue.id, { assignee_id: u.id })); setOpenAssigneePopover(null) }}
+                            onClick={(e) => { e.stopPropagation(); applyIssueChange(issue.id, { assignee_id: u.id }); setOpenAssigneePopover(null) }}
                           >
                               <Avatar className="size-5">
                                 <AvatarFallback className={cn(userAvatarColor((u.name ?? u.email)), "text-[9px]")}>{(u.name ?? u.email)[0].toUpperCase()}</AvatarFallback>
@@ -1370,6 +1390,7 @@ export function IssueList({ title, issues, focusId, showTypeFilter = true }: Pro
               <X className="inline size-3 mr-1" />
               Clear
             </button>
+            <BulkEditMenu users={users} onApply={applyBulkChange} />
           </div>
           <Button
             variant="destructive"
@@ -1410,6 +1431,7 @@ export function IssueList({ title, issues, focusId, showTypeFilter = true }: Pro
           x={ctxMenu.x}
           y={ctxMenu.y}
           onChange={applyCtxChange}
+          selectionCount={selectedIds.has(ctxMenu.issue.id) && selectedIds.size > 1 ? selectedIds.size : undefined}
           onClose={() => setCtxMenu(null)}
         />
       )}

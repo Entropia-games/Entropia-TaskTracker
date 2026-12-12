@@ -48,6 +48,7 @@ type IssuesContext = {
   hasMemberships: boolean
   addIssue: (input: NewIssueInput) => Promise<number | undefined>
   updateIssue: (id: number, changes: Partial<Issue>) => Promise<void>
+  updateIssues: (ids: number[], changes: Partial<Issue>) => Promise<void>
   deleteIssues: (ids: number[]) => Promise<void>
   createMilestone: (name: string, description?: string, target_date?: string) => Promise<void>
   updateMilestone: (id: number, changes: Partial<Milestone>) => Promise<void>
@@ -322,6 +323,20 @@ export function IssuesProvider({ children }: { children: ReactNode }) {
     }
   }, [user])
 
+  // Apply one set of changes to a whole group of issues in a single request.
+  const updateIssues = useCallback(async (ids: number[], changes: Partial<Issue>) => {
+    if (!user || ids.length === 0) return
+    const idSet = new Set(ids)
+    setIssues((prev) => prev.map((i) => (idSet.has(i.id) ? { ...i, ...changes } : i)))
+    const { error } = await getSupabase()
+      .from("issues")
+      .update(changes)
+      .in("id", ids)
+    if (error) {
+      console.error("Failed to update issues", JSON.stringify(error))
+    }
+  }, [user])
+
   const deleteIssues = useCallback(async (ids: number[]) => {
     if (!user || ids.length === 0) return
 
@@ -498,7 +513,7 @@ export function IssuesProvider({ children }: { children: ReactNode }) {
   const bumpDepsVersion = useCallback(() => setDepsVersion((v) => v + 1), [])
 
   return (
-    <IssuesContext.Provider value={{ issues, milestones, projects, currentProject, setCurrentProject: setCurrentProjectAndSave, myRole, hasMemberships, addIssue, updateIssue, deleteIssues, createMilestone, updateMilestone, deleteMilestone, loading, projectsLoaded, addComment, deleteComment, updateComment, depsVersion, bumpDepsVersion, issueEpics, setIssueEpics }}>
+    <IssuesContext.Provider value={{ issues, milestones, projects, currentProject, setCurrentProject: setCurrentProjectAndSave, myRole, hasMemberships, addIssue, updateIssue, updateIssues, deleteIssues, createMilestone, updateMilestone, deleteMilestone, loading, projectsLoaded, addComment, deleteComment, updateComment, depsVersion, bumpDepsVersion, issueEpics, setIssueEpics }}>
       {children}
     </IssuesContext.Provider>
   )

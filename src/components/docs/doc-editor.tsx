@@ -70,6 +70,16 @@ function EditorContent() {
   // Capture that id once so an async save can never be attributed to a different document.
   const docIdRef = useRef<number | null>(activeDocument?.id ?? null)
   const docTitleRef = useRef(activeDocument?.title ?? "untitled")
+  // Keeps image names sequential across uploads, reloads and document switches.
+  const docImageCounterRef = useRef(0)
+
+  const noteDocImageName = useCallback((url: string, name: string) => {
+    setImageName(url, name)
+    const numbered = name.match(/^doc_image_.*?_(\d+)\.[^.]+$/)
+    if (numbered) {
+      docImageCounterRef.current = Math.max(docImageCounterRef.current, Number(numbered[1]))
+    }
+  }, [])
 
   const latestMarkdownRef = useRef<string | null>(null)
   const lastSavedMarkdownRef = useRef<string | null>(null)
@@ -204,6 +214,12 @@ function EditorContent() {
     const content = activeDocument?.content ?? ""
     if (!content) return
     const urls = [...content.matchAll(/!\[.*?\]\((https?:\/\/[^)]+)\)/g)].map((m) => m[1])
+    // Seed the counter from images already present in this document, including
+    // names restored from the cache on reload.
+    for (const url of urls) {
+      const name = getImageName(url)
+      if (name) noteDocImageName(url, name)
+    }
     const unknown = urls.filter((u) => /\/f\/[^/?#]+/.test(u) && !getImageName(u))
     if (unknown.length === 0) return
     fetch("/api/image-info", {
@@ -215,10 +231,10 @@ function EditorContent() {
       .then((data) => {
         const info = data?.info as Record<string, { name: string }> | undefined
         if (!info) return
-        for (const [url, file] of Object.entries(info)) setImageName(url, file.name)
+        for (const [url, file] of Object.entries(info)) noteDocImageName(url, file.name)
       })
       .catch(() => {})
-  }, [activeDocument?.content, activeDocument?.id])
+  }, [activeDocument?.content, activeDocument?.id, noteDocImageName])
 
   useEffect(() => {
     const container = document.querySelector(".milkdown-editor-wrapper")
@@ -359,9 +375,10 @@ function EditorContent() {
               const compressed = await compressImage(file)
               const ext = file.name.split(".").pop() ?? "png"
               const docTitle = docTitleRef.current
-              const renamed = renameFile(compressed, `doc_image_${slugify(docTitle)}.${ext}`)
+              const index = ++docImageCounterRef.current
+              const renamed = renameFile(compressed, `doc_image_${slugify(docTitle)}_${index}.${ext}`)
               const [res] = await uploadFiles("image", { files: [renamed] })
-              if (res?.url) setImageName(res.url, res.name || renamed.name)
+              if (res?.url) noteDocImageName(res.url, res.name || renamed.name)
               return res?.url ?? ""
             },
           },
